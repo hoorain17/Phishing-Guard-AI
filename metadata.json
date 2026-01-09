@@ -1,0 +1,7 @@
+{
+  "name": "PhishGuard AI - Advanced Email Threat Detection",
+  "description": "A state-of-the-art phishing detection platform using Gemini 3 Pro to analyze email headers and content for malicious intent, psychological triggers, and spoofing attempts.",
+  "requestFramePermissions": [
+    "camera"
+  ]
+}
