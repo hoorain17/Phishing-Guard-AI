@@ -20,8 +20,8 @@ const DEFAULT_CONFIG: MailConfig = {
   username: '',
   password: '',
   useSsl: true,
-  syncFrequency: 'manual',
-  autoAnalyze: false
+  syncFrequency: '5m', // Default to 5 minutes
+  autoAnalyze: true // Enable auto-analysis by default
 };
 
 const App: React.FC = () => {
@@ -42,6 +42,28 @@ const App: React.FC = () => {
     return saved ? { ...DEFAULT_CONFIG, ...JSON.parse(saved) } : DEFAULT_CONFIG;
   });
   const [threatNotification, setThreatNotification] = useState<AnalysisResult | null>(null);
+  const [analyzedEmailIds, setAnalyzedEmailIds] = useState<Set<string>>(() => {
+    // Load previously analyzed email IDs from localStorage
+    const saved = localStorage.getItem('phishguard_analyzed_emails');
+    return saved ? new Set(JSON.parse(saved)) : new Set();
+  });
+  const [emailRiskLevels, setEmailRiskLevels] = useState<Map<string, RiskLevel>>(() => {
+    // Load email risk levels from history
+    const saved = localStorage.getItem('phishguard_history');
+    if (!saved) return new Map();
+    try {
+      const history: AnalysisResult[] = JSON.parse(saved);
+      const riskMap = new Map<string, RiskLevel>();
+      // Map emails by subject+sender to risk level (since we don't store email ID in history)
+      history.forEach(item => {
+        const key = `${item.subject}|${item.sender}`;
+        riskMap.set(key, item.riskLevel);
+      });
+      return riskMap;
+    } catch {
+      return new Map();
+    }
+  });
 
   // Telemetry Stats
   const stats = {
@@ -70,6 +92,49 @@ const App: React.FC = () => {
   }, [isAuthenticated]);
 
   /**
+   * Set up automatic email polling based on syncFrequency
+   */
+  useEffect(() => {
+    if (connectionMode === ConnectionMode.NONE || !mailConfig.autoAnalyze) {
+      return;
+    }
+
+    // Calculate polling interval based on syncFrequency
+    const getPollingInterval = () => {
+      switch (mailConfig.syncFrequency) {
+        case 'realtime':
+          return 30000; // 30 seconds for "realtime"
+        case '5m':
+          return 5 * 60 * 1000; // 5 minutes
+        case '15m':
+          return 15 * 60 * 1000; // 15 minutes
+        case 'manual':
+        default:
+          return null; // No polling for manual
+      }
+    };
+
+    const interval = getPollingInterval();
+    if (!interval) return;
+
+    // Initial scan after a short delay to ensure connection is established
+    const initialTimer = setTimeout(() => {
+      autoScanNewEmails();
+    }, 1000);
+
+    // Set up polling interval
+    const pollingTimer = setInterval(() => {
+      autoScanNewEmails();
+    }, interval);
+
+    return () => {
+      clearTimeout(initialTimer);
+      clearInterval(pollingTimer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [connectionMode, mailConfig.syncFrequency, mailConfig.autoAnalyze]);
+
+  /**
    * Persists forensic results to local storage.
    * Includes sender and subject metadata as requested.
    */
@@ -78,6 +143,56 @@ const App: React.FC = () => {
     const updated = [result, ...history].slice(0, 50);
     setHistory(updated);
     localStorage.setItem('phishguard_history', JSON.stringify(updated));
+  };
+
+  /**
+   * Track analyzed email IDs to avoid duplicate scans
+   */
+  const markEmailAsAnalyzed = (emailId: string) => {
+    const updated = new Set(analyzedEmailIds);
+    updated.add(emailId);
+    setAnalyzedEmailIds(updated);
+    localStorage.setItem('phishguard_analyzed_emails', JSON.stringify(Array.from(updated)));
+  };
+
+  /**
+   * Automatically scan new emails that haven't been analyzed yet
+   */
+  const autoScanNewEmails = async () => {
+    if (connectionMode === ConnectionMode.NONE || !mailConfig.autoAnalyze) {
+      return;
+    }
+
+    try {
+      const currentEmails = await syncInbox(connectionMode);
+      
+      // Update email list immediately so inbox is visible
+      setEmails(currentEmails);
+      
+      // Then analyze new emails in the background
+      const newEmails = currentEmails.filter(email => !analyzedEmailIds.has(email.id));
+      
+      if (newEmails.length > 0) {
+        console.log(`Auto-scanning ${newEmails.length} new email(s)...`);
+        
+        // Analyze each new email in parallel (non-blocking)
+        Promise.all(
+          newEmails.map(email => 
+            handleAnalysis(
+              email.rawContent,
+              email.subject,
+              email.sender,
+              email.id,
+              true // autoScan flag
+            )
+          )
+        ).catch(err => {
+          console.error("Error during parallel auto-scan:", err);
+        });
+      }
+    } catch (err: any) {
+      console.error("Auto-scan error:", err);
+    }
   };
 
   const handleConnectGmail = async () => {
@@ -90,7 +205,12 @@ const App: React.FC = () => {
       const success = await handleAuthClick();
       if (success) {
         setConnectionMode(ConnectionMode.GMAIL_OAUTH);
-        fetchInbox(ConnectionMode.GMAIL_OAUTH);
+        // Fetch and display emails immediately
+        await fetchInbox(ConnectionMode.GMAIL_OAUTH);
+        // Auto-scan new emails in background if enabled
+        if (mailConfig.autoAnalyze) {
+          setTimeout(() => autoScanNewEmails(), 500);
+        }
       }
     } catch (err: any) {
       setError(err.message || "Failed to establish secure connection.");
@@ -105,17 +225,33 @@ const App: React.FC = () => {
       // syncInbox internally calls fetchRecentEmails which now defaults to 25
       const data = await syncInbox(mode);
       setEmails(data);
+      return data;
     } catch (err: any) {
       setError(`Telemetry Error: ${err.message}`);
+      return [];
     } finally {
       setIsFetchingEmails(false);
     }
   };
 
-  const handleAnalysis = async (content: string, subject: string, sender: string) => {
-    setIsAnalyzing(true);
+  const handleAnalysis = async (content: string, subject: string, sender: string, emailId?: string, autoScan: boolean = false) => {
+    // Skip if already analyzed (for auto-scan)
+    if (emailId && analyzedEmailIds.has(emailId)) {
+      return;
+    }
+
+    // Only show loading overlay for manual scans, not auto-scans
+    if (!autoScan) {
+      setIsAnalyzing(true);
+    }
+    
     setError(null);
-    setThreatNotification(null);
+    
+    // Don't clear existing notification during auto-scan to avoid interrupting user
+    if (!autoScan) {
+      setThreatNotification(null);
+    }
+
     try {
       const result = await analyzeEmail(content);
       // Bundle subject and sender directly into the forensic record
@@ -126,19 +262,43 @@ const App: React.FC = () => {
         subject,
         sender
       };
-      setAnalysisResult(fullResult);
+      
+      // Mark email as analyzed
+      if (emailId) {
+        markEmailAsAnalyzed(emailId);
+        // Store risk level for this email
+        setEmailRiskLevels(prev => {
+          const updated = new Map(prev);
+          updated.set(emailId, fullResult.riskLevel);
+          return updated;
+        });
+      }
+
+      // Only set as active result if manually triggered (not auto-scan)
+      if (!autoScan) {
+        setAnalysisResult(fullResult);
+      }
+      
       saveToHistory(fullResult);
 
-      // Show threat notification for HIGH and CRITICAL threats
+      // Show threat notification ONLY for HIGH and CRITICAL threats
       if (fullResult.riskLevel === RiskLevel.HIGH || fullResult.riskLevel === RiskLevel.CRITICAL) {
         setThreatNotification(fullResult);
-        // Auto-dismiss after 8 seconds
-        setTimeout(() => setThreatNotification(null), 8000);
+        // Auto-dismiss after 10 seconds for auto-scans, 8 seconds for manual
+        setTimeout(() => setThreatNotification(null), autoScan ? 10000 : 8000);
       }
     } catch (err: any) {
-      setError(`Forensic Error: ${err.message}`);
+      // Only show errors for manual scans, not auto-scans
+      if (!autoScan) {
+        setError(`Forensic Error: ${err.message}`);
+      } else {
+        console.error(`Auto-scan failed for email ${emailId}:`, err);
+      }
     } finally {
-      setIsAnalyzing(false);
+      // Only clear loading state for manual scans
+      if (!autoScan) {
+        setIsAnalyzing(false);
+      }
     }
   };
 
@@ -201,7 +361,14 @@ const App: React.FC = () => {
           </div>
         </div>
       ) : (
-        <EmailList emails={emails} onSelect={(e) => handleAnalysis(e.rawContent, e.subject, e.sender)} isLoading={isFetchingEmails} onRefresh={() => fetchInbox()} />
+        <EmailList 
+          emails={emails} 
+          onSelect={(e) => handleAnalysis(e.rawContent, e.subject, e.sender, e.id, false)} 
+          isLoading={isFetchingEmails} 
+          onRefresh={() => fetchInbox()}
+          analyzedEmails={analyzedEmailIds}
+          emailRiskLevels={emailRiskLevels}
+        />
       )}
     </div>
   );

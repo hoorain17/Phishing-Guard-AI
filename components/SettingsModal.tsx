@@ -144,7 +144,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ config, onSave, on
               <div className="flex items-center justify-between p-4 bg-white/[0.02] border border-white/5 rounded-2xl">
                 <div className="space-y-0.5">
                   <span className="text-[10px] font-bold text-white uppercase tracking-widest">Neural Auto-Analysis</span>
-                  <p className="text-[9px] text-slate-500">Automatically trigger Gemini for new packets.</p>
+                  <p className="text-[9px] text-slate-500">Auto-scan new emails. Notifications only for HIGH/CRITICAL threats.</p>
                 </div>
                 <button
                   type="button"

@@ -25,49 +25,49 @@ export const analyzeEmail = async (rawEmail: string): Promise<AnalysisResult> =>
   try {
     const prompt = `Perform a comprehensive cybersecurity forensic analysis on the following raw email content (including headers if available). Identify phishing attempts, social engineering, credential harvesting, or malware delivery indicators.
 
-Analyze:
-- Sender authenticity and domain spoofing
-- URLs and links for phishing patterns
-- Content for social engineering tactics
-- Psychological manipulation techniques
-- Urgency and pressure tactics
-- Grammatical and spelling anomalies
-- Brand impersonation attempts
+      Analyze:
+      - Sender authenticity and domain spoofing
+      - URLs and links for phishing patterns
+      - Content for social engineering tactics
+      - Psychological manipulation techniques
+      - Urgency and pressure tactics
+      - Grammatical and spelling anomalies
+      - Brand impersonation attempts
 
-EMAIL CONTENT:
----
-${rawEmail}
----
+      EMAIL CONTENT:
+      ---
+      ${rawEmail}
+      ---
 
-You MUST respond ONLY with valid JSON in this exact format (no other text):
-{
-  "riskScore": <number 0-100>,
-  "riskLevel": "<LOW|MEDIUM|HIGH|CRITICAL>",
-  "verdict": "<short verdict text>",
-  "summary": "<detailed summary>",
-  "senderAnalysis": {
-    "isSpoofed": <boolean>,
-    "authenticityScore": <number 0-100>,
-    "details": "<explanation>"
-  },
-  "contentAnalysis": {
-    "urgencyLevel": "<LOW|MEDIUM|HIGH>",
-    "psychologicalTriggers": ["<trigger1>", "<trigger2>"],
-    "grammaticalIssues": <boolean>
-  },
-  "urlAnalysis": {
-    "suspiciousLinks": ["<url1>", "<url2>"],
-    "isMisleading": <boolean>
-  },
-  "flags": [
-    {
-      "category": "<category>",
-      "severity": "<LOW|MEDIUM|HIGH|CRITICAL>",
-      "description": "<description>",
-      "evidence": "<evidence>"
-    }
-  ],
-  "recommendations": ["<rec1>", "<rec2>"]
+      You MUST respond ONLY with valid JSON in this exact format (no other text):
+      {
+        "riskScore": <number 0-100>,
+        "riskLevel": "<LOW|MEDIUM|HIGH|CRITICAL>",
+        "verdict": "<short verdict text>",
+        "summary": "<detailed summary>",
+        "senderAnalysis": {
+          "isSpoofed": <boolean>,
+          "authenticityScore": <number 0-100>,
+          "details": "<explanation>"
+        },
+        "contentAnalysis": {
+          "urgencyLevel": "<LOW|MEDIUM|HIGH>",
+          "psychologicalTriggers": ["<trigger1>", "<trigger2>"],
+          "grammaticalIssues": <boolean>
+        },
+        "urlAnalysis": {
+          "suspiciousLinks": ["<url1>", "<url2>"],
+          "isMisleading": <boolean>
+        },
+        "flags": [
+          {
+            "category": "<category>",
+            "severity": "<LOW|MEDIUM|HIGH|CRITICAL>",
+            "description": "<description>",
+            "evidence": "<evidence>"
+          }
+        ],
+        "recommendations": ["<rec1>", "<rec2>"]
 }`;
 
     const response = await fetch("https://api.openai.com/v1/chat/completions", {
@@ -160,6 +160,6 @@ You MUST respond ONLY with valid JSON in this exact format (no other text):
       throw new Error("Network error: Failed to connect to OpenAI API. Please check your internet connection.");
     }
 
-    throw new Error(`Failed to analyze email: ${error?.message || 'Unknown error'}`);
+      throw new Error(`Failed to analyze email: ${error?.message || 'Unknown error'}`);
   }
 };

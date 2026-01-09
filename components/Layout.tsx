@@ -123,8 +123,8 @@ export const Layout: React.FC<LayoutProps> = ({
               <div className="text-right">
                 <p className="text-xs font-bold text-white">{currentUser?.name || 'User'}</p>
                 <p className="text-[10px] text-slate-500 font-mono">{currentUser?.email || ''}</p>
-              </div>
-              <div className="w-8 h-8 rounded-full bg-indigo-600/20 border border-indigo-500/30 flex items-center justify-center text-indigo-400 text-xs font-bold">
+            </div>
+            <div className="w-8 h-8 rounded-full bg-indigo-600/20 border border-indigo-500/30 flex items-center justify-center text-indigo-400 text-xs font-bold">
                 {currentUser?.name?.charAt(0).toUpperCase() || 'U'}
               </div>
               <button
